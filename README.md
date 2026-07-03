@@ -33,14 +33,35 @@ ios-lab/
 
 ## 初回セットアップ
 
-### 手動でやること(GUI 必須・1回だけ)
+### 手動でやること(GUI・対話認証が必須・1回だけ)
 
-1. **Xcode を App Store からインストール**(~15GB。`mas` でも可: `mas install 497799835`)
-2. インストール後: `sudo xcode-select -s /Applications/Xcode.app && sudo xcodebuild -license accept`
-3. **Xcode に Apple ID を追加**: Xcode → Settings → Accounts → `+`。追加すると "Personal Team" ができる
-4. **Team ID を確認**: Accounts 画面のチーム名の横、または https://developer.apple.com/account → Membership details
-5. **iPhone 側**: 設定 → プライバシーとセキュリティ → **デベロッパモード** を ON(再起動あり)。初回は USB 接続して「このコンピュータを信頼」
-6. 初回インストール後、アプリ起動時に「信頼されていないデベロッパ」と出たら: 設定 → 一般 → VPN とデバイス管理 → 自分の Apple ID を信頼
+1. **Xcode CLI ツールを導入**(App Store 版より複数バージョン管理がしやすい)
+   ```sh
+   brew install xcodes aria2   # aria2 は高速DL用(あると3〜5倍速い)
+   mise plugin install xcode https://github.com/qasim/mise-xcode   # バージョン切り替え用
+   ```
+2. **Xcode をインストール**。必ず**普通のTerminal.app**で実行すること(Apple IDの2FA認証は対話的TTYが必須で、Claude Codeの`!`実行や自動化経由だと `Missing username or a password` で失敗する)
+   ```sh
+   xcodes install --latest
+   ```
+   有料の Developer Program 登録は不要。普段使っているApple ID(パスワード・2FAコード)でサインインすればよい
+3. インストール後の初期設定
+   ```sh
+   sudo xcode-select -s /Applications/Xcode-<version>.app
+   sudo xcodebuild -license accept
+   xcodebuild -downloadPlatform iOS   # Xcode本体とは別にiOSプラットフォーム一式の追加DLが必要(数GB)
+   mise use -g xcode@latest
+   ```
+4. **Xcode に Apple ID を追加**: Xcode → Settings → **Apple Accounts**(旧 Accounts。Appleの呼称変更で名前が変わった)→ `+`。追加すると "Personal Team" ができる
+   - developer.apple.com 経由でサインインしようとすると **$99/年 の Apple Developer Program 登録画面**に誘導されることがあるが、そこで**購入を確定しないこと**。無料の同意はXcode内(Apple Accountsに追加する際のダイアログ)で完結することが多い
+   - 同意ダイアログが出ない/Personal Teamが作られない場合: 一度 Sign Out → Xcode再起動 → 同じApple IDで再サインイン、で出ることがある
+5. **Team ID を確認**: `security find-identity -v -p codesigning` は証明書がローカルに正しく降ってこず `0 valid identities found` になることがあり不安定。確実なのは対象appの `.xcodeproj` を開き、Signing & Capabilities でTeamを一度選択してから
+   ```sh
+   xcodebuild -showBuildSettings -project <App>.xcodeproj -scheme <App> | grep DEVELOPMENT_TEAM
+   ```
+   で直接読む方法
+6. **iPhone 側**: 設定 → プライバシーとセキュリティ → **デベロッパモード** を ON(再起動あり)。初回は USB 接続して「このコンピュータを信頼」
+7. 初回インストール後、アプリ起動時に「信頼されていないデベロッパ」と出たら: 設定 → 一般 → VPN とデバイス管理 → 自分の Apple ID を信頼
 
 ### このリポジトリ側
 
@@ -67,6 +88,22 @@ cp config.env.example config.env   # DEVELOPMENT_TEAM を記入
 
 署名が7日で切れるので、**週1回 iPhone を Mac mini に接続(または同一 Wi-Fi)して `deploy.sh`** を叩く。
 アプリのデータ(UserDefaults 等)は再インストールでも保持される。
+
+## トラブルシューティング
+
+### 初回の `deploy.sh` が `Your team has no devices from which to generate a provisioning profile` で失敗する
+`deploy.sh` は `generic/platform=iOS` へのヘッドレスビルドなので、真新しいチーム/デバイスだと自動デバイス登録が効かないことがある(`xcrun devicectl device info details --device <id>` で `pairingState: paired` / `developerModeStatus: enabled` を確認できていても起きる)。
+
+対処: 対象appの `.xcodeproj` をXcodeで開き、実行先ドロップダウンで実機を選択して**一度だけGUIで▶ Run**する。これでデバイス登録とプロビジョニングプロファイル作成が通り、以降は `deploy.sh` だけで済むようになる。
+
+### GUIでRunすると `Signing for "..." requires a development team` になる
+`xcodegen generate`(`deploy.sh` が内部で毎回実行する)は `project.yml` から `.xcodeproj` を再生成するため、GUIで選んだTeamの状態が消える(`project.yml` に `DEVELOPMENT_TEAM` を書いていないため)。Signing & Capabilities でTeamを選び直せばよい。ヘッドレスの `deploy.sh` はコマンドラインで `DEVELOPMENT_TEAM` を直接渡すのでこの影響を受けない。
+
+### インストールは成功するが起動時に `invalid code signature, inadequate entitlements or its profile has not been explicitly trusted` エラー
+iPhone側の信頼設定が済んでいないだけ。設定 → 一般 → VPN とデバイス管理 → 自分のApple IDを信頼、で解決する。
+
+### developer.apple.com で「購入手続き」の画面に入ってしまった
+無料のPersonal Teamのみで使う場合は**支払いを確定しない**。ブラウザの「戻る」で抜けて、Xcode の Apple Accounts でのサインイン(Sign Out → 再サインイン)で無料の同意を通す方が確実(詳細は上記セットアップ手順4)。
 
 ## 対象端末のメモ
 

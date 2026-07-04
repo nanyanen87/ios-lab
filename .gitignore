@@ -1,5 +1,6 @@
 *.xcodeproj
 Info.plist
 build/
+shots/
 config.env
 .DS_Store

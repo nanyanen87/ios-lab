@@ -84,6 +84,17 @@ cp config.env.example config.env   # DEVELOPMENT_TEAM を記入
 デバイスは接続中のものを自動検出する。複数台あるときは `config.env` の `DEVICE_ID` で固定する
 (`xcrun devicectl list devices` で確認)。
 
+### deploy 後のスクショ検証
+
+`deploy.sh` は install・launch のあと、**iPhone の現在画面を PNG で Mac 側に吸い出す**(libimobiledevice の `idevicescreenshot`)。起動直後にクラッシュしてホーム画面に戻っていないか等を、Mac mini がヘッドレスでも画像で確認できる。ミラーリングではなく叩いた瞬間の1枚のスナップショット。
+
+- 保存先: `apps/<app>/shots/<timestamp>.png`(最新は `shots/latest.png`。`shots/` は gitignore 済み)
+- 前提ツール: `brew install --HEAD libimobiledevice`。**iOS 17+ 対応には `--HEAD` が必須**(stable 1.3.0 は非対応)
+- 無効化: `config.env` に `SCREENSHOT=0`。待ち秒数は `SHOT_DELAY`(既定4)、UDID 固定は `DEVICE_UDID`(複数台時。`idevice_id -l` で確認。devicectl の `DEVICE_ID` とは別体系)
+- スクショ失敗は deploy を止めない(警告のみ)
+
+**重要な制約**: 撮れるのは「その瞬間の実機画面」なので、**iPhone がロック/スリープ中だとロック画面しか撮れない**。物理端末を Mac から遠隔アンロックする手段は無いため、意味のあるアプリ画面が欲しいときは iPhone を起こしてロック解除した状態で `deploy.sh` を叩くこと。
+
 ## 週1運用
 
 署名が7日で切れるので、**週1回 iPhone を Mac mini に接続(または同一 Wi-Fi)して `deploy.sh`** を叩く。
@@ -101,6 +112,11 @@ cp config.env.example config.env   # DEVELOPMENT_TEAM を記入
 
 ### インストールは成功するが起動時に `invalid code signature, inadequate entitlements or its profile has not been explicitly trusted` エラー
 iPhone側の信頼設定が済んでいないだけ。設定 → 一般 → VPN とデバイス管理 → 自分のApple IDを信頼、で解決する。
+
+### deploy 後のスクショが失敗する / ロック画面しか撮れない
+- **ロック画面が写る**: 撮影時に iPhone がロック/スリープしていた。起こして画面ロックを解除してから再実行(遠隔アンロック手段は無い)。
+- **`idevicescreenshot` が接続できない**: iOS 17+ は開発トンネルが必要。別ターミナルで `sudo tunneld` を常駐させてから `deploy.sh` を再実行する。`idevice_id -l` で UDID が出るか(=libimobiledevice が端末を認識しているか)も確認。
+- **`idevicescreenshot 未導入`**: `brew install --HEAD libimobiledevice`(iOS 17+ は `--HEAD` 必須)。
 
 ### developer.apple.com で「購入手続き」の画面に入ってしまった
 無料のPersonal Teamのみで使う場合は**支払いを確定しない**。ブラウザの「戻る」で抜けて、Xcode の Apple Accounts でのサインイン(Sign Out → 再サインイン)で無料の同意を通す方が確実(詳細は上記セットアップ手順4)。

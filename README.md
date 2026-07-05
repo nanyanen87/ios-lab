@@ -96,6 +96,23 @@ cp config.env.example config.env   # DEVELOPMENT_TEAM を記入
 
 **Release ビルド固定**: Flutter の debug ビルドは JIT が Flutter tooling 前提のため、devicectl やホーム画面からのスタンドアロン起動が **signal 11 で即クラッシュする**(iOS 14+ の仕様。「Launched application」と返るのにホーム画面のままになる)。このため deploy-flutter.sh は Release でビルドする。
 
+### Flutter アプリの Android への deploy
+
+同じ Flutter プロジェクトを Android 実機に入れたいときは `deploy-android.sh`。
+
+```sh
+./scripts/deploy-android.sh ~/ghq/github.com/stremix-jp/stremix-app --dart-define APP_ENV=prod
+```
+
+`flutter pub get` → `flutter build apk --release --target-platform android-arm64` → `adb install` → `adb shell monkey` で起動 → スクショ、という流れ。
+
+iOS 版との違い:
+
+- **署名の失効が無い**: Flutter の Android テンプレは release ビルドも debug 鍵で自動署名されるため、週1の再deployは不要(署名切れという概念自体が無い)
+- **Mac 必須ではない**: adb と Flutter さえ入っていれば同じ流れが Windows/Linux でも動く(本スクリプト自体は bash なので WSL 等が必要だが、ロジックに Mac 依存部分は無い)
+- 端末側の準備は 設定 → 開発者向けオプション → **USBデバッグ** を ON にするだけ(Xcode のような信頼済みデベロッパ登録は不要)
+- 複数台接続時は `config.env` の `ANDROID_SERIAL` で1台を指定(`adb devices` で確認)
+
 ### deploy 後のスクショ検証
 
 `deploy.sh` は install・launch のあと、**iPhone の現在画面を PNG で Mac 側に吸い出す**。起動直後にクラッシュしてホーム画面に戻っていないか等を、Mac mini がヘッドレスでも画像で確認できる。ミラーリングではなく叩いた瞬間の1枚のスナップショット。
@@ -107,6 +124,8 @@ cp config.env.example config.env   # DEVELOPMENT_TEAM を記入
 - スクショ失敗は deploy を止めない(警告のみ)
 
 **重要な制約**: 撮れるのは「その瞬間の実機画面」なので、**iPhone がロック/スリープ中だとロック画面しか撮れない**。物理端末を Mac から遠隔アンロックする手段は無いため、意味のあるアプリ画面が欲しいときは iPhone を起こしてロック解除した状態で `deploy.sh` を叩くこと。
+
+**Android(`deploy-android.sh`)は事情が異なる**: `adb exec-out screencap -p` はフレームバッファを直接読むため、iOS 版と違い**ロック画面問題が無い**(ロック中でもその瞬間の画面が撮れる)。pymobiledevice3 のようなトンネル確立も不要で、adb が繋がっていればそのまま使える。保存先は `<flutter-project-dir>/shots/<timestamp>-android.png`(最新は `shots/latest-android.png`)。`SCREENSHOT=0` / `SHOT_DELAY` は共通の変数名で無効化・待ち秒数を制御できる。
 
 ## 週1運用
 

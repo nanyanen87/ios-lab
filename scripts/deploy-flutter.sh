@@ -8,7 +8,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # cargokit(flutter_rust_bridge)が Xcode build phase から cargo を見つけられるように PATH を明示。
 # ~/.cargo/bin には toolchain 実バイナリへの symlink を置いてある(Homebrew rustup は proxy を作らないため。
 # rustup 本体への symlink は current_exe() 解決で rustup として動いてしまい NG)
-export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+# ~/.local/bin は pymobiledevice3(スクショ用)
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 
 FLUTTER_DIR_ARG="${1:?usage: deploy-flutter.sh <flutter-project-dir> [--dart-define KEY=VALUE ...]}"
 shift
@@ -69,21 +70,32 @@ capture_screenshot() {
   ts="$(date +%Y%m%d-%H%M%S)"
   out="$dir/$ts.png"
   echo "==> スクショ取得 (UDID: $udid, ${delay}s 後)"
-  if idevicescreenshot -u "$udid" "$out" >/dev/null 2>&1; then
+  # iOS 17+ は screenshotr サービスが廃止されたため pymobiledevice3 の userspace トンネル
+  # (root 不要・その場で確立)で撮る。未導入なら旧方式 idevicescreenshot(iOS 16 以前用)に退避
+  local ok=0
+  if command -v pymobiledevice3 >/dev/null 2>&1; then
+    pymobiledevice3 developer dvt screenshot "$out" --userspace >/dev/null 2>&1 && ok=1
+  fi
+  if [[ "$ok" != "1" ]]; then
+    idevicescreenshot -u "$udid" "$out" >/dev/null 2>&1 && ok=1
+  fi
+  if [[ "$ok" == "1" ]]; then
     cp -f "$out" "$dir/latest.png"
     echo "スクショ保存: $out (最新: $dir/latest.png)"
   else
     echo "注意: スクショ取得に失敗。以下のいずれか:" >&2
     echo "  - iPhone がロック/スリープ中(→ 起こして画面ロック解除して再実行。ロック中はロック画面しか撮れない)" >&2
-    echo "  - iOS17+ の開発トンネル未確立(→ 別ターミナルで 'sudo tunneld' を常駐させてから再実行)" >&2
+    echo "  - iOS17+ で pymobiledevice3 未導入(→ 'brew install pipx && pipx install pymobiledevice3')" >&2
   fi
 }
 
 echo "==> flutter pub get"
 (cd "$APP_DIR" && flutter pub get)
 
+# Release 固定: Flutter の debug ビルドは JIT が Flutter tooling 前提のため、
+# ホーム画面や devicectl からのスタンドアロン起動が signal 11 で即死する(iOS 14+ の仕様)
 echo "==> flutter build ios --config-only: ios/ 生成・Podfile 更新"
-(cd "$APP_DIR" && flutter build ios --config-only --debug "${DART_DEFINES[@]+"${DART_DEFINES[@]}"}")
+(cd "$APP_DIR" && flutter build ios --config-only --release "${DART_DEFINES[@]+"${DART_DEFINES[@]}"}")
 
 [[ -d "$APP_DIR/ios" ]] || { echo "エラー: $APP_DIR/ios が見つかりません(flutter build ios --config-only に失敗している可能性)" >&2; exit 1; }
 
@@ -98,7 +110,7 @@ echo "==> xcodebuild: 実機向けビルド"
 (cd "$APP_DIR" && xcodebuild \
   -workspace ios/Runner.xcworkspace \
   -scheme Runner \
-  -configuration Debug \
+  -configuration Release \
   -destination 'generic/platform=iOS' \
   -derivedDataPath build/ios-lab \
   -allowProvisioningUpdates \
@@ -106,7 +118,7 @@ echo "==> xcodebuild: 実機向けビルド"
   DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" \
   build)
 
-APP_PATH="$APP_DIR/build/ios-lab/Build/Products/Debug-iphoneos/Runner.app"
+APP_PATH="$APP_DIR/build/ios-lab/Build/Products/Release-iphoneos/Runner.app"
 [[ -d "$APP_PATH" ]] || { echo "エラー: ビルド成果物が見つかりません: $APP_PATH" >&2; exit 1; }
 
 BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$APP_PATH/Info.plist" 2>/dev/null || true)"
@@ -119,8 +131,11 @@ if [[ -z "${DEVICE_ID:-}" ]]; then
   DEVICE_ID="$(python3 - "$JSON" <<'EOF'
 import json, sys
 devices = json.load(open(sys.argv[1]))["result"]["devices"]
+# tunnelState は接続直後 "disconnected" のままのことがある(遅延確立)。
+# bootState == "booted" が返っていれば実際には到達可能なので両方を見る
 connected = [d for d in devices
-             if d.get("connectionProperties", {}).get("tunnelState") == "connected"]
+             if d.get("connectionProperties", {}).get("tunnelState") == "connected"
+             or d.get("deviceProperties", {}).get("bootState") == "booted"]
 if not connected:
     sys.exit("エラー: 接続中のデバイスがありません。USB 接続 or 同一 Wi-Fi ペアリングを確認してください")
 if len(connected) > 1:

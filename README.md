@@ -94,12 +94,15 @@ cp config.env.example config.env   # DEVELOPMENT_TEAM を記入
 
 `pubspec.yaml` を起点にビルド〜インストールまでを一括で行う(`flutter pub get` → `flutter build ios --config-only` → `pod install` → `xcodebuild` → `devicectl install/launch`)。スクショの保存先は対象プロジェクト側の `shots/`。CocoaPods 未導入やビルド失敗時はエラーメッセージに従う。
 
+**Release ビルド固定**: Flutter の debug ビルドは JIT が Flutter tooling 前提のため、devicectl やホーム画面からのスタンドアロン起動が **signal 11 で即クラッシュする**(iOS 14+ の仕様。「Launched application」と返るのにホーム画面のままになる)。このため deploy-flutter.sh は Release でビルドする。
+
 ### deploy 後のスクショ検証
 
-`deploy.sh` は install・launch のあと、**iPhone の現在画面を PNG で Mac 側に吸い出す**(libimobiledevice の `idevicescreenshot`)。起動直後にクラッシュしてホーム画面に戻っていないか等を、Mac mini がヘッドレスでも画像で確認できる。ミラーリングではなく叩いた瞬間の1枚のスナップショット。
+`deploy.sh` は install・launch のあと、**iPhone の現在画面を PNG で Mac 側に吸い出す**。起動直後にクラッシュしてホーム画面に戻っていないか等を、Mac mini がヘッドレスでも画像で確認できる。ミラーリングではなく叩いた瞬間の1枚のスナップショット。
 
+- 撮影は **pymobiledevice3 の userspace トンネル**(`developer dvt screenshot --userspace`)。iOS 17+ で screenshotr サービスが廃止されたための方式で、**root 不要・常駐デーモン不要**(トンネルはその場で確立)。未導入時は旧方式 `idevicescreenshot`(iOS 16 以前用)にフォールバック
 - 保存先: `apps/<app>/shots/<timestamp>.png`(最新は `shots/latest.png`。`shots/` は gitignore 済み)
-- 前提ツール: `brew install --HEAD libimobiledevice`。**iOS 17+ 対応には `--HEAD` が必須**(stable 1.3.0 は非対応)
+- 前提ツール: `brew install pipx && pipx install pymobiledevice3`。UDID 検出用に libimobiledevice も使う(`brew install --HEAD libimobiledevice`)
 - 無効化: `config.env` に `SCREENSHOT=0`。待ち秒数は `SHOT_DELAY`(既定4)、UDID 固定は `DEVICE_UDID`(複数台時。`idevice_id -l` で確認。devicectl の `DEVICE_ID` とは別体系)
 - スクショ失敗は deploy を止めない(警告のみ)
 
@@ -125,8 +128,9 @@ iPhone側の信頼設定が済んでいないだけ。設定 → 一般 → VPN 
 
 ### deploy 後のスクショが失敗する / ロック画面しか撮れない
 - **ロック画面が写る**: 撮影時に iPhone がロック/スリープしていた。起こして画面ロックを解除してから再実行(遠隔アンロック手段は無い)。
-- **`idevicescreenshot` が接続できない**: iOS 17+ は開発トンネルが必要。別ターミナルで `sudo tunneld` を常駐させてから `deploy.sh` を再実行する。`idevice_id -l` で UDID が出るか(=libimobiledevice が端末を認識しているか)も確認。
-- **`idevicescreenshot 未導入`**: `brew install --HEAD libimobiledevice`(iOS 17+ は `--HEAD` 必須)。
+- **スクショ取得に失敗**: iOS 17+ は pymobiledevice3 が必要(`brew install pipx && pipx install pymobiledevice3`)。`idevice_id -l` で UDID が出るか(=libimobiledevice が端末を認識しているか)も確認。
+- 旧記述の `sudo tunneld` 常駐は不要になった(`--userspace` トンネルが root 無しでその場確立するため)。
+- **Flutter アプリが「Launched」なのにホーム画面のまま**: debug ビルドを入れている。deploy-flutter.sh(Release 固定)を使う。
 
 ### developer.apple.com で「購入手続き」の画面に入ってしまった
 無料のPersonal Teamのみで使う場合は**支払いを確定しない**。ブラウザの「戻る」で抜けて、Xcode の Apple Accounts でのサインイン(Sign Out → 再サインイン)で無料の同意を通す方が確実(詳細は上記セットアップ手順4)。

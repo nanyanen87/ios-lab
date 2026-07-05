@@ -47,13 +47,22 @@ capture_screenshot() {
   ts="$(date +%Y%m%d-%H%M%S)"
   out="$dir/$ts.png"
   echo "==> スクショ取得 (UDID: $udid, ${delay}s 後)"
-  if idevicescreenshot -u "$udid" "$out" >/dev/null 2>&1; then
+  # iOS 17+ は screenshotr サービスが廃止されたため pymobiledevice3 の userspace トンネル
+  # (root 不要・その場で確立)で撮る。未導入なら旧方式 idevicescreenshot(iOS 16 以前用)に退避
+  local ok=0
+  if command -v pymobiledevice3 >/dev/null 2>&1 || command -v "$HOME/.local/bin/pymobiledevice3" >/dev/null 2>&1; then
+    PATH="$HOME/.local/bin:$PATH" pymobiledevice3 developer dvt screenshot "$out" --userspace >/dev/null 2>&1 && ok=1
+  fi
+  if [[ "$ok" != "1" ]]; then
+    idevicescreenshot -u "$udid" "$out" >/dev/null 2>&1 && ok=1
+  fi
+  if [[ "$ok" == "1" ]]; then
     cp -f "$out" "$dir/latest.png"
     echo "スクショ保存: $out (最新: $dir/latest.png)"
   else
     echo "注意: スクショ取得に失敗。以下のいずれか:" >&2
     echo "  - iPhone がロック/スリープ中(→ 起こして画面ロック解除して再実行。ロック中はロック画面しか撮れない)" >&2
-    echo "  - iOS17+ の開発トンネル未確立(→ 別ターミナルで 'sudo tunneld' を常駐させてから再実行)" >&2
+    echo "  - iOS17+ で pymobiledevice3 未導入(→ 'brew install pipx && pipx install pymobiledevice3')" >&2
   fi
 }
 
@@ -82,8 +91,11 @@ if [[ -z "${DEVICE_ID:-}" ]]; then
   DEVICE_ID="$(python3 - "$JSON" <<'EOF'
 import json, sys
 devices = json.load(open(sys.argv[1]))["result"]["devices"]
+# tunnelState は接続直後 "disconnected" のままのことがある(遅延確立)。
+# bootState == "booted" が返っていれば実際には到達可能なので両方を見る
 connected = [d for d in devices
-             if d.get("connectionProperties", {}).get("tunnelState") == "connected"]
+             if d.get("connectionProperties", {}).get("tunnelState") == "connected"
+             or d.get("deviceProperties", {}).get("bootState") == "booted"]
 if not connected:
     sys.exit("エラー: 接続中のデバイスがありません。USB 接続 or 同一 Wi-Fi ペアリングを確認してください")
 if len(connected) > 1:

@@ -84,6 +84,16 @@ cp config.env.example config.env   # DEVELOPMENT_TEAM を記入
 デバイスは接続中のものを自動検出する。複数台あるときは `config.env` の `DEVICE_ID` で固定する
 (`xcrun devicectl list devices` で確認)。
 
+### Flutter アプリの deploy
+
+リポジトリ外にある Flutter プロジェクト(stremix-app 等)も `deploy-flutter.sh` で同じ流れ(ビルド→実機インストール→スクショ)に乗せられる。
+
+```sh
+./scripts/deploy-flutter.sh ~/ghq/github.com/stremix-jp/stremix-app --dart-define APP_ENV=prod
+```
+
+`pubspec.yaml` を起点にビルド〜インストールまでを一括で行う(`flutter pub get` → `flutter build ios --config-only` → `pod install` → `xcodebuild` → `devicectl install/launch`)。スクショの保存先は対象プロジェクト側の `shots/`。CocoaPods 未導入やビルド失敗時はエラーメッセージに従う。
+
 ### deploy 後のスクショ検証
 
 `deploy.sh` は install・launch のあと、**iPhone の現在画面を PNG で Mac 側に吸い出す**(libimobiledevice の `idevicescreenshot`)。起動直後にクラッシュしてホーム画面に戻っていないか等を、Mac mini がヘッドレスでも画像で確認できる。ミラーリングではなく叩いた瞬間の1枚のスナップショット。

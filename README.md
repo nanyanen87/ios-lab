@@ -3,8 +3,6 @@
 Apple Developer Program(有料)なしで、Mac mini から身内の iPhone に自作アプリを入れるための環境。
 無料 Apple ID の personal team 署名を使う。
 
-Linear: [STR-617](https://linear.app/stremix/issue/STR-617)
-
 ## 構成
 
 ```
@@ -13,8 +11,10 @@ ios-lab/
 ├── apps/
 │   └── snake/         # サンプルゲーム(Snake)
 ├── scripts/
-│   ├── new-app.sh     # テンプレから新アプリを作る
-│   └── deploy.sh      # 生成 → ビルド → 実機インストール を1発で
+│   ├── new-app.sh         # テンプレから新アプリを作る
+│   ├── deploy.sh          # 生成 → ビルド → 実機インストール を1発で(ネイティブ iOS)
+│   ├── deploy-flutter.sh  # 既存 Flutter プロジェクトを iOS 実機へ
+│   └── deploy-android.sh  # 同じ Flutter プロジェクトを Android 実機へ
 ├── config.env.example # → config.env にコピーして自分の値を入れる
 └── README.md
 ```
@@ -86,10 +86,10 @@ cp config.env.example config.env   # DEVELOPMENT_TEAM を記入
 
 ### Flutter アプリの deploy
 
-リポジトリ外にある Flutter プロジェクト(stremix-app 等)も `deploy-flutter.sh` で同じ流れ(ビルド→実機インストール→スクショ)に乗せられる。
+リポジトリ外にある Flutter プロジェクトも `deploy-flutter.sh` で同じ流れ(ビルド→実機インストール→スクショ)に乗せられる。
 
 ```sh
-./scripts/deploy-flutter.sh ~/ghq/github.com/stremix-jp/stremix-app --dart-define APP_ENV=prod
+./scripts/deploy-flutter.sh ~/path/to/your-flutter-app --dart-define APP_ENV=prod
 ```
 
 `pubspec.yaml` を起点にビルド〜インストールまでを一括で行う(`flutter pub get` → `flutter build ios --config-only` → `pod install` → `xcodebuild` → `devicectl install/launch`)。スクショの保存先は対象プロジェクト側の `shots/`。CocoaPods 未導入やビルド失敗時はエラーメッセージに従う。
@@ -101,7 +101,7 @@ cp config.env.example config.env   # DEVELOPMENT_TEAM を記入
 同じ Flutter プロジェクトを Android 実機に入れたいときは `deploy-android.sh`。
 
 ```sh
-./scripts/deploy-android.sh ~/ghq/github.com/stremix-jp/stremix-app --dart-define APP_ENV=prod
+./scripts/deploy-android.sh ~/path/to/your-flutter-app --dart-define APP_ENV=prod
 ```
 
 `flutter pub get` → `flutter build apk --release --target-platform android-arm64` → `adb install` → `adb shell monkey` で起動 → スクショ、という流れ。

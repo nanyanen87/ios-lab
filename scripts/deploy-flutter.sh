@@ -11,6 +11,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # ~/.local/bin は pymobiledevice3(スクショ用)
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 
+# CocoaPods は UTF-8 のロケールでないと pod install が Encoding::CompatibilityError で落ちる。
+# LANG が未設定のシェル(エディタ・エージェント・cron 等)から呼んでも通るように固定する
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+
 FLUTTER_DIR_ARG="${1:?usage: deploy-flutter.sh <flutter-project-dir> [--dart-define KEY=VALUE ...]}"
 shift
 
